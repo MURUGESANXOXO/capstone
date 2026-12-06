@@ -14,13 +14,15 @@ import os
 
 app = Flask(__name__)
 
-# Storage directory
-# For Render persistent disk, set DATA_DIR=/var/data
+# ---------------------------------------
+# STORAGE CONFIGURATION
+# ---------------------------------------
+
+# Set DATA_DIR to your Render Persistent Disk mount path
 OUT = Path(os.environ.get("DATA_DIR", "/tmp/patient_data"))
 OUT.mkdir(parents=True, exist_ok=True)
 
 lock = Lock()
-
 TARGET_SAMPLES = 12000
 
 S = {
@@ -35,6 +37,10 @@ S = {
 }
 
 
+# ---------------------------------------
+# HTML DASHBOARD
+# ---------------------------------------
+
 PAGE = """
 <!DOCTYPE html>
 <html lang="en">
@@ -45,9 +51,7 @@ PAGE = """
 <title>IntelliHeal - PPG Acquisition</title>
 
 <style>
-* {
-    box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
     font-family: Arial, sans-serif;
@@ -62,9 +66,7 @@ header {
     padding: 22px 7%;
 }
 
-header h1 {
-    margin: 0 0 6px;
-}
+header h1 { margin: 0 0 6px; }
 
 main {
     max-width: 1050px;
@@ -161,21 +163,19 @@ small {
     overflow-wrap: anywhere;
 }
 
-.record-item .download-btn {
-    margin-top: 10px;
-}
-
 .download-section {
     margin-top: 22px;
     padding-top: 12px;
     border-top: 1px solid #e2e8f0;
 }
 
+.download-btn:hover {
+    background: #066b59;
+}
+
 @media(max-width:650px) {
-    main {
-        grid-template-columns: 1fr;
-        margin: 16px auto;
-    }
+    main { grid-template-columns: 1fr; }
+    .history { grid-column: 1 !important; }
 }
 </style>
 </head>
@@ -211,9 +211,7 @@ small {
             <option value="Male">Male</option>
             <option value="Female">Female</option>
             <option value="Other">Other</option>
-            <option value="Prefer not to say">
-                Prefer not to say
-            </option>
+            <option value="Prefer not to say">Prefer not to say</option>
         </select>
 
         <label for="hand">Measurement hand</label>
@@ -242,9 +240,7 @@ small {
 
     <p><small>Samples received</small></p>
 
-    <div class="big" id="count">
-        0 / 12,000
-    </div>
+    <div class="big" id="count">0 / 12,000</div>
 
     <div class="bar">
         <div class="fill" id="fill"></div>
@@ -265,13 +261,11 @@ small {
 </section>
 
 
-<section class="card" style="grid-column: 1 / -1;">
+<section class="card history" style="grid-column: 1 / -1;">
 
     <h2>Patient CSV Recordings</h2>
 
-    <p>
-        Download individual patient PPG recordings.
-    </p>
+    <p>Download individual patient PPG recordings.</p>
 
     <div id="recordingsList">
         Loading recordings...
@@ -300,6 +294,13 @@ const recordingsList =
     document.getElementById("recordingsList");
 
 
+let currentFilename = null;
+
+
+// ---------------------------------------
+// DOWNLOAD LINK CREATION
+// ---------------------------------------
+
 function createDownloadLink(filename, label) {
 
     const link = document.createElement("a");
@@ -316,7 +317,9 @@ function createDownloadLink(filename, label) {
 }
 
 
-// Start patient acquisition
+// ---------------------------------------
+// START NEW ACQUISITION
+// ---------------------------------------
 
 form.addEventListener("submit", async (e) => {
 
@@ -334,34 +337,25 @@ form.addEventListener("submit", async (e) => {
 
     };
 
-    if (
-        !patient.name ||
-        !patient.age ||
-        !patient.gender ||
-        !patient.hand
-    ) {
-        messageEl.textContent =
-            "Please enter all patient details.";
-
-        return;
-    }
-
     const ageNumber = Number(patient.age);
 
     if (
+        !patient.name ||
         !Number.isInteger(ageNumber) ||
         ageNumber < 1 ||
-        ageNumber > 120
+        ageNumber > 120 ||
+        !patient.gender ||
+        !patient.hand
     ) {
+
         messageEl.textContent =
-            "Enter a valid age between 1 and 120.";
+            "Please enter all patient details correctly.";
 
         return;
     }
 
     btn.disabled = true;
-
-    btn.textContent = "Sending start command...";
+    btn.textContent = "SENDING START COMMAND...";
 
     messageEl.textContent =
         "Submitting patient information...";
@@ -383,12 +377,10 @@ form.addEventListener("submit", async (e) => {
         const data = await response.json();
 
         if (!response.ok) {
-
-            throw new Error(
-                data.error || "Unable to start acquisition."
-            );
-
+            throw new Error(data.error || "Unable to start.");
         }
+
+        currentFilename = null;
 
         messageEl.textContent =
             "Start command queued. Waiting for ESP32.";
@@ -408,15 +400,15 @@ form.addEventListener("submit", async (e) => {
 });
 
 
-// Current patient download button
+// ---------------------------------------
+// CURRENT PATIENT DOWNLOAD
+// ---------------------------------------
 
 function updateCurrentDownload(d) {
 
     currentDownload.replaceChildren();
 
-    if (!d.filename) {
-        return;
-    }
+    if (!d.filename) return;
 
     const section = document.createElement("div");
 
@@ -434,7 +426,7 @@ function updateCurrentDownload(d) {
 
     description.textContent = d.completed
         ? "Your patient recording is ready."
-        : "You can download the currently recorded samples.";
+        : "Download the samples recorded so far.";
 
     section.appendChild(description);
 
@@ -451,16 +443,20 @@ function updateCurrentDownload(d) {
 }
 
 
-// Patient recording history
+// ---------------------------------------
+// PATIENT RECORDING HISTORY
+// ---------------------------------------
 
 async function loadRecordings() {
 
     try {
 
-        const response = await fetch("/recordings");
+        const response = await fetch("/recordings", {
+            cache: "no-store"
+        });
 
         if (!response.ok) {
-            throw new Error("Unable to load recordings");
+            throw new Error("Unable to load recordings.");
         }
 
         const data = await response.json();
@@ -517,7 +513,9 @@ async function loadRecordings() {
 }
 
 
-// Acquisition status
+// ---------------------------------------
+// ACQUISITION STATUS
+// ---------------------------------------
 
 async function refresh() {
 
@@ -528,7 +526,7 @@ async function refresh() {
         });
 
         if (!response.ok) {
-            throw new Error("Status request failed");
+            throw new Error("Status request failed.");
         }
 
         const d = await response.json();
@@ -559,8 +557,7 @@ async function refresh() {
 
             btn.disabled = true;
 
-            btn.textContent =
-                "ACQUISITION IN PROGRESS";
+            btn.textContent = "ACQUISITION IN PROGRESS";
 
         } else {
 
@@ -582,7 +579,9 @@ async function refresh() {
 }
 
 
-// Refresh patient list periodically
+// ---------------------------------------
+// AUTOMATIC REFRESH
+// ---------------------------------------
 
 setInterval(refresh, 1000);
 
@@ -599,14 +598,18 @@ loadRecordings();
 """
 
 
-# Main dashboard
+# ---------------------------------------
+# HOME PAGE
+# ---------------------------------------
 
 @app.get("/")
 def home():
     return render_template_string(PAGE)
 
 
-# Start acquisition
+# ---------------------------------------
+# START ACQUISITION
+# ---------------------------------------
 
 @app.post("/start")
 def start():
@@ -614,9 +617,7 @@ def start():
     p = request.get_json(silent=True) or {}
 
     name = str(p.get("name", "")).strip()
-
     gender = str(p.get("gender", "")).strip()
-
     hand = str(p.get("hand", "")).strip()
 
     try:
@@ -652,7 +653,8 @@ def start():
         safe_name = secure_filename(name) or "patient"
 
         filename = (
-            f"{safe_name}_{datetime.now():%Y%m%d_%H%M%S}_"
+            f"{safe_name}_"
+            f"{datetime.now():%Y%m%d_%H%M%S}_"
             f"{session_id[:8]}.csv"
         )
 
@@ -674,24 +676,18 @@ def start():
 
         except OSError:
 
-            app.logger.exception(
-                "Could not create patient CSV file"
-            )
+            app.logger.exception("CSV creation failed")
 
             return jsonify(
-                error="Could not create the data file."
+                error="Could not create patient CSV."
             ), 500
 
         S.update({
 
             "command_pending": True,
-
             "acquiring": False,
-
             "completed": False,
-
             "session_id": session_id,
-
             "filename": filename,
 
             "patient": {
@@ -711,7 +707,9 @@ def start():
     return jsonify(ok=True, session_id=session_id)
 
 
-# ESP32 checks for START command
+# ---------------------------------------
+# ESP32 COMMAND
+# ---------------------------------------
 
 @app.get("/command")
 def command():
@@ -728,7 +726,9 @@ def command():
     return jsonify(command="IDLE")
 
 
-# ESP32 acknowledges start command
+# ---------------------------------------
+# ESP32 ACKNOWLEDGEMENT
+# ---------------------------------------
 
 @app.post("/ack")
 def ack():
@@ -747,7 +747,6 @@ def ack():
             ), 409
 
         S["command_pending"] = False
-
         S["acquiring"] = True
 
         S["message"] = (
@@ -757,7 +756,9 @@ def ack():
     return jsonify(ok=True)
 
 
-# Receive sensor data
+# ---------------------------------------
+# RECEIVE SENSOR DATA
+# ---------------------------------------
 
 @app.post("/data")
 def data():
@@ -767,7 +768,6 @@ def data():
     rows = p.get("samples")
 
     if not isinstance(rows, list) or not rows:
-
         return jsonify(error="Empty batch"), 400
 
     clean = []
@@ -777,14 +777,12 @@ def data():
         for row in rows:
 
             if not isinstance(row, list) or len(row) != 3:
-                raise ValueError(
-                    "Each sample must contain exactly 3 values"
-                )
+                raise ValueError()
 
             values = [int(x) for x in row]
 
-            if any(value < 0 or value > 4095 for value in values):
-                raise ValueError("Invalid sensor value")
+            if any(v < 0 or v > 4095 for v in values):
+                raise ValueError()
 
             clean.append(values)
 
@@ -822,9 +820,7 @@ def data():
 
         except OSError:
 
-            app.logger.exception(
-                "Could not append sensor data"
-            )
+            app.logger.exception("CSV writing failed")
 
             return jsonify(
                 error="Could not save sensor data."
@@ -842,7 +838,9 @@ def data():
     )
 
 
-# Acquisition completion
+# ---------------------------------------
+# ACQUISITION COMPLETION
+# ---------------------------------------
 
 @app.post("/complete")
 def complete():
@@ -856,7 +854,7 @@ def complete():
         )
 
         if failed_batches < 0:
-            raise ValueError
+            raise ValueError()
 
     except (TypeError, ValueError):
 
@@ -867,15 +865,10 @@ def complete():
     with lock:
 
         if p.get("session_id") != S["session_id"]:
-
-            return jsonify(
-                error="Session mismatch"
-            ), 409
+            return jsonify(error="Session mismatch"), 409
 
         S["acquiring"] = False
-
         S["command_pending"] = False
-
         S["completed"] = True
 
         received = S["received"]
@@ -902,7 +895,9 @@ def complete():
     return jsonify(ok=True)
 
 
-# Current acquisition status
+# ---------------------------------------
+# STATUS
+# ---------------------------------------
 
 @app.get("/status")
 def status():
@@ -928,42 +923,62 @@ def status():
         )
 
 
-# Download individual patient CSV
-# Works during acquisition and after completion.
+# ---------------------------------------
+# FIXED CSV DOWNLOAD ROUTE
+# ---------------------------------------
 
 @app.get("/download/<filename>")
 def download_csv(filename):
 
+    # IMPORTANT: Correct regex
+    # This accepts filenames ending in .csv
+
     if (
         filename != Path(filename).name
         or not re.fullmatch(
-            r"[A-Za-z0-9_.-]+\\.csv",
+            r"[A-Za-z0-9_.-]+\.csv",
             filename
         )
     ):
+
         abort(404)
 
     file_path = OUT / filename
 
     if not file_path.is_file():
+
+        app.logger.error(
+            f"CSV file not found: {file_path}"
+        )
+
         abort(404)
 
-    return send_file(
+    try:
 
-        file_path,
+        return send_file(
 
-        mimetype="text/csv",
+            file_path,
 
-        as_attachment=True,
+            mimetype="text/csv",
 
-        download_name=filename,
+            as_attachment=True,
 
-        max_age=0
+            download_name=filename,
 
-    )
+            max_age=0
+
+        )
+
+    except OSError:
+
+        app.logger.exception("CSV download failed")
+
+        abort(500)
 
 
-# List all patient recordings
+# ---------------------------------------
+# LIST ALL PATIENT RECORDINGS
+# ---------------------------------------
 
 @app.get("/recordings")
 def recordings():
@@ -993,13 +1008,15 @@ def recordings():
     return jsonify(files=files)
 
 
-# Run locally
+# ---------------------------------------
+# RUN APPLICATION
+# ---------------------------------------
 
 if __name__ == "__main__":
 
     app.run(
         host="0.0.0.0",
-        port=5000,
+        port=int(os.environ.get("PORT", 5000)),
         debug=False,
         threaded=True
     )
