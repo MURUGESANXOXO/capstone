@@ -23,7 +23,7 @@ OUT = Path(os.environ.get("DATA_DIR", "/tmp/patient_data"))
 OUT.mkdir(parents=True, exist_ok=True)
 
 lock = Lock()
-TARGET_SAMPLES = 12000
+TARGET_SAMPLES = 24000
 
 S = {
     "command_pending": False,
